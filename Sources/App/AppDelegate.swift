@@ -167,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let allProviders: [UsageProvider] = claudeProviders
                 + [CursorLocalProvider()]
                 + codexProfiles.map { CodexLocalProvider(profile: $0) }
-                + antigravityProfiles.map { AntigravityProvider(profile: $0) }
+                + antigravityProfiles.map { AntigravityProvider(profile: $0, cli: $0.slug == nil ? AntigravityUsageCLI.locate() : nil) }
                 + [GLMProvider(), MiniMaxProvider(web: miniMaxWeb), GrokLocalProvider(), DevinLocalProvider(), OpenCodeProvider(),
                    CommandCodeProvider(), GitHubCopilotProvider(), KimiProvider(), KiroProvider(), AmpProvider(),
                    ApifyProvider(), KiloProvider(),
@@ -910,9 +910,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         piResponseMonitor.start()
         self.piResponseMonitor = piResponseMonitor
 
-        // Local's three agent panes, each on the ring of the account it belongs
+        // Local's four agent panes, each on the ring of the account it belongs
         // to. Supplemental rather than a monitor of its own because one monitor
-        // serves one provider and these rows serve three. See LocalPaneMonitor.
+        // serves one provider and these rows serve four. See LocalPaneMonitor.
         let localPaneMonitor = LocalPaneMonitor { [weak activity] providerID, sessions in
             activity?.setSupplementalSessions(
                 providerID: providerID,

@@ -27,10 +27,13 @@ two never disagree.
   each upstream advance is a rebase of one branch rather than a merge into a
   diverged trunk. Upstream ships roughly every one to two days.
 - **`local-pane-activity` carries the changes** and is what the Macs build and
-  run. It adds `LocalPaneMonitor`: the Codex1, Codex2 and Claude panes on the
-  Linux host reached by the `local` SSH alias appear as sessions on the ring of
+  run. It adds `LocalPaneMonitor`: the Codex1, Codex2, Claude and Antigravity
+  panes on the   Linux host reached by the `local` SSH alias appear as sessions on the ring of
   the account each one is a login of. Only one of four words per pane crosses —
   no pane text, prompt, task name or transcript.
+- **Antigravity's limits come from the official `agy -p /usage` command only.**
+  Backported from upstream. Where `agy` is installed, a failed read keeps the
+  last reading instead of reaching for its Google token.
 - **Sparkle is pointed at this fork with automatic updates off.** Upstream's
   signing key matches this bundle, so its feed would otherwise replace a locally
   built fork without asking.

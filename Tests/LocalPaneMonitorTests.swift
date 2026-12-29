@@ -26,7 +26,7 @@ final class LocalPaneMonitorTests: XCTestCase {
     func testDecodesTheReadersOwnPayload() throws {
         // Byte-for-byte what `harness local-agent-status --json` prints.
         let json = Data("""
-        {"agents":{"claude":{"state":"active"},"codex1":{"state":"idle"},\
+        {"agents":{"antigravity":{"state":"idle"},"claude":{"state":"active"},"codex1":{"state":"idle"},\
         "codex2":{"state":"active"}},"host":"local","reason":"accepted","schema":1}
         """.utf8)
         let decoded = try JSONDecoder().decode(LocalPaneReading.self, from: json)
@@ -40,7 +40,7 @@ final class LocalPaneMonitorTests: XCTestCase {
 
     func testActiveIsBusyAndIdleIsIdle() {
         let resolved = LocalPaneMonitor.states(from: full([
-            "codex1": "active", "codex2": "idle", "claude": "active",
+            "codex1": "active", "codex2": "idle", "claude": "active", "antigravity": "idle",
         ]))
         XCTAssertEqual(resolved[.codex1]?.state, .busy)
         XCTAssertEqual(resolved[.codex2]?.state, .idle)
@@ -51,7 +51,7 @@ final class LocalPaneMonitorTests: XCTestCase {
 
     func testAnActionRequiredGateIsWaitingNotAnError() {
         let resolved = LocalPaneMonitor.states(from: full([
-            "codex1": "active", "codex2": "waiting", "claude": "idle",
+            "codex1": "active", "codex2": "waiting", "claude": "idle", "antigravity": "idle",
         ]))
         XCTAssertEqual(resolved[.codex2]?.state, .waiting)
         XCTAssertEqual(resolved[.codex2]?.waitingFor, "Action required")
@@ -60,7 +60,7 @@ final class LocalPaneMonitorTests: XCTestCase {
 
     func testDisconnectedAndErrorBecomeWaitingCarryingTheReason() {
         let resolved = LocalPaneMonitor.states(from: full([
-            "codex1": "disconnected", "codex2": "error", "claude": "idle",
+            "codex1": "disconnected", "codex2": "error", "claude": "idle", "antigravity": "idle",
         ], reason: "session-unavailable"))
         XCTAssertEqual(resolved[.codex1]?.state, .waiting)
         XCTAssertEqual(resolved[.codex2]?.state, .waiting)
@@ -83,12 +83,12 @@ final class LocalPaneMonitorTests: XCTestCase {
 
     func testAPayloadOutsideTheContractIsAnErrorRatherThanAnAnswer() {
         let wrongSchema = reading(
-            ["codex1": "idle", "codex2": "idle", "claude": "idle"], schema: 2
+            ["codex1": "idle", "codex2": "idle", "claude": "idle", "antigravity": "idle"], schema: 2
         )
         let wrongHost = reading(
-            ["codex1": "idle", "codex2": "idle", "claude": "idle"], host: "office"
+            ["codex1": "idle", "codex2": "idle", "claude": "idle", "antigravity": "idle"], host: "office"
         )
-        let missingRole = full(["codex1": "idle", "claude": "idle"])
+        let missingRole = full(["codex1": "idle", "claude": "idle", "antigravity": "idle"])
         for (name, payload) in [("schema", wrongSchema), ("host", wrongHost),
                                 ("role", missingRole)] {
             let resolved = LocalPaneMonitor.states(from: payload)
@@ -103,7 +103,7 @@ final class LocalPaneMonitorTests: XCTestCase {
 
     func testAnUnknownWordIsNeverReportedAsIdle() {
         let resolved = LocalPaneMonitor.states(from: full([
-            "codex1": "banana", "codex2": "idle", "claude": "idle",
+            "codex1": "banana", "codex2": "idle", "claude": "idle", "antigravity": "idle",
         ]))
         XCTAssertEqual(resolved[.codex1]?.state, .waiting)
     }
@@ -115,6 +115,7 @@ final class LocalPaneMonitorTests: XCTestCase {
         XCTAssertEqual(LocalPaneRole.codex1.providerID, "codex-1")
         XCTAssertEqual(LocalPaneRole.codex2.providerID, "codex-2")
         XCTAssertEqual(LocalPaneRole.claude.providerID, "claude")
+        XCTAssertEqual(LocalPaneRole.antigravity.providerID, "gemini")
     }
 
     func testTheRingMappingCanBeRedirectedWithoutARebuild() {
