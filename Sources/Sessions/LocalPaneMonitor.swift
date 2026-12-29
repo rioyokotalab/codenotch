@@ -18,6 +18,7 @@ enum LocalPaneRole: String, CaseIterable {
     case codex1
     case codex2
     case claude
+    case antigravity
 
     /// The ring this pane's session joins.
     ///
@@ -36,6 +37,9 @@ enum LocalPaneRole: String, CaseIterable {
         case .codex1: return "codex-1"
         case .codex2: return "codex-2"
         case .claude: return "claude"
+        // Antigravity's ring has always been keyed `gemini`; see
+        // `AntigravityProfile.defaultID`.
+        case .antigravity: return AntigravityProfile.defaultID
         }
     }
 
@@ -46,11 +50,12 @@ enum LocalPaneRole: String, CaseIterable {
         case .codex1: return "Codex1 on Local"
         case .codex2: return "Codex2 on Local"
         case .claude: return "Claude on Local"
+        case .antigravity: return "Antigravity on Local"
         }
     }
 }
 
-/// What Local's three agent panes are doing, shown on the rings of the accounts
+/// What Local's four agent panes are doing, shown on the rings of the accounts
 /// they belong to.
 ///
 /// Those panes run on the Linux host behind the `local` SSH alias, not on this
@@ -61,7 +66,7 @@ enum LocalPaneRole: String, CaseIterable {
 ///
 /// Rows arrive as *supplemental* sessions rather than through
 /// `AgentActivityMonitor`, because one of those belongs to exactly one provider
-/// and these three rows belong to three.
+/// and these four rows belong to four.
 ///
 /// `disconnected` and `error` are reported as `waiting` carrying their reason.
 /// Both describe the transport rather than the conversation, and

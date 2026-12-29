@@ -36,6 +36,17 @@ enum ReleaseNotes {
             // thirteen shipped languages, and inventing keys for them would put
             // the key itself on screen in every language but English.
             ReleaseNote(
+                version: "1.18.0-rioyokotalab.3",
+                headline: "Antigravity has a ring, and Local's fourth pane is on it.",
+                changes: [
+                    ReleaseNote.Change(
+                        title: "Antigravity's limits, from its own command",
+                        detail: "Read with the official `agy` usage command, which costs no tokens and starts no conversation. Codenotch no longer reads Antigravity's Google login where that command is installed."
+                    ),
+                    ReleaseNote.Change(title: "Antigravity on Local"),
+                ]
+            ),
+            ReleaseNote(
                 version: "1.18.0-rioyokotalab.2",
                 headline: "The activity indicator is a traffic light, and the rings are in pane order.",
                 changes: [

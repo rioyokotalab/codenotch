@@ -1,0 +1,46 @@
+name: Fork build
+
+# The rioyokotalab fork's own app bundle. The Macs that run it are often busy
+# or lack a working Xcode, so the build happens here and the same bundle is
+# copied to each of them. Ad-hoc signed, never released.
+on:
+  push:
+    branches: [local-pane-activity, 'har-*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'rioyokotalab/codenotch'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Use the newest Xcode on the image
+        run: |
+          newest=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Build
+        run: |
+          set -o pipefail
+          make gen
+          xcodebuild -project Codenotch.xcodeproj -scheme Codenotch \
+            -destination 'generic/platform=macOS' -configuration Release \
+            -derivedDataPath build/dd ARCHS=arm64 \
+            CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= CODE_SIGN_STYLE=Automatic build | tail -40
+      - name: Pack
+        run: |
+          app=build/dd/Build/Products/Release/Codenotch.app
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent "$app" Codenotch.zip
+          shasum -a 256 Codenotch.zip "$app/Contents/MacOS/Codenotch"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Codenotch-${{ github.sha }}
+          path: Codenotch.zip
+          if-no-files-found: error
+          retention-days: 14
