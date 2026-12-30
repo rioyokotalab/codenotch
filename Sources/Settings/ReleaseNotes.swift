@@ -36,6 +36,16 @@ enum ReleaseNotes {
             // thirteen shipped languages, and inventing keys for them would put
             // the key itself on screen in every language but English.
             ReleaseNote(
+                version: "1.18.0-rioyokotalab.4",
+                headline: "Local's panes arrive over one connection.",
+                changes: [
+                    ReleaseNote.Change(
+                        title: "No login every five seconds",
+                        detail: "Codenotch keeps one connection to Local open and is told about each change."
+                    ),
+                ]
+            ),
+            ReleaseNote(
                 version: "1.18.0-rioyokotalab.3",
                 headline: "Antigravity has a ring, and Local's fourth pane is on it.",
                 changes: [
