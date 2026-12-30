@@ -38,6 +38,16 @@ final class LocalPaneMonitorTests: XCTestCase {
         XCTAssertEqual(decoded.agents["claude"]?.state, "active")
     }
 
+    func testTheFeedIsCutIntoLinesAndKeepsAnUnfinishedOne() {
+        var buffer = Data("one\ntwo\nthr".utf8)
+        XCTAssertEqual(LocalPaneMonitor.lines(takenFrom: &buffer),
+                       [Data("one".utf8), Data("two".utf8)])
+        XCTAssertEqual(buffer, Data("thr".utf8))
+        buffer.append(Data("ee\n".utf8))
+        XCTAssertEqual(LocalPaneMonitor.lines(takenFrom: &buffer), [Data("three".utf8)])
+        XCTAssertTrue(buffer.isEmpty)
+    }
+
     func testActiveIsBusyAndIdleIsIdle() {
         let resolved = LocalPaneMonitor.states(from: full([
             "codex1": "active", "codex2": "idle", "claude": "active", "antigravity": "idle",

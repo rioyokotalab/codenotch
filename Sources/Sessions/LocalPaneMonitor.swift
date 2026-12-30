@@ -1,7 +1,7 @@
 import Foundation
 
-/// The reader's answer, verbatim. `harness local-agent-status --json` on the
-/// Local host emits exactly this and nothing else.
+/// The reader's answer, verbatim. `harness local-agent-status --json --watch` on
+/// the Local host emits exactly this, one per line, and nothing else.
 struct LocalPaneReading: Decodable, Equatable {
     struct Agent: Decodable, Equatable {
         let state: String
@@ -82,67 +82,132 @@ final class LocalPaneMonitor {
         UserDefaults.standard.object(forKey: "localPaneMonitorEnabled") as? Bool ?? true
     }
 
+    /// Local sends a line at least every 30 seconds, so this much silence means
+    /// that the link is dead although `ssh` has not noticed yet.
+    private static let silenceLimit: TimeInterval = 90
+    private static let retryDelay: TimeInterval = 15
+
     private let onActivity: (String, [AgentSession]) -> Void
-    private let interval: TimeInterval
-    private let query: () -> LocalPaneReading?
-    private var timer: Timer?
-    private var fetching = false
+    private var watchdog: Timer?
+    private var feed: Process?
+    /// Counts connections, so that a late callback of an ended one is ignored.
+    private var generation = 0
+    private var buffer = Data()
+    private var connected = Date.distantPast
+    private var lastLine = Date.distantPast
     /// When each pane entered the state it is in. Kept so a row's age is the age
-    /// of the *state*, not the age of the last poll.
+    /// of the *state*, not the age of the last line.
     private var entered: [LocalPaneRole: (state: AgentSession.State, since: Date)] = [:]
     /// Last summary written to the log, so a steady state is not repeated at
-    /// `notice` level every five seconds.
+    /// `notice` level with every line.
     private var lastSummary = ""
 
-    init(interval: TimeInterval = 5,
-         query: @escaping () -> LocalPaneReading? = LocalPaneMonitor.queryLocal,
-         onActivity: @escaping (String, [AgentSession]) -> Void) {
-        self.interval = interval
-        self.query = query
+    init(onActivity: @escaping (String, [AgentSession]) -> Void) {
         self.onActivity = onActivity
     }
 
     func start() {
-        guard Self.isEnabled, timer == nil else {
+        guard Self.isEnabled, watchdog == nil else {
             Log.sessions.notice("local panes: not started (enabled=\(Self.isEnabled, privacy: .public))")
             return
         }
-        Log.sessions.notice("local panes: watching Local every \(Int(self.interval), privacy: .public)s")
+        Log.sessions.notice("local panes: following Local over one connection")
         // Built rather than scheduled, then added in `.common`: a scheduled
         // timer lands in `.default` only, and this has to keep firing while the
         // tooltip that shows these very rows is holding a tracking run loop.
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.endASilentFeed() }
         }
-        timer.tolerance = interval / 2
+        timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
-        refresh()
+        watchdog = timer
+        connect()
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        watchdog?.invalidate()
+        watchdog = nil
+        generation += 1
+        feed?.terminate()
+        feed = nil
         for role in LocalPaneRole.allCases { onActivity(role.providerID, []) }
         entered.removeAll()
     }
 
-    private func refresh() {
-        guard !fetching else { return }
-        fetching = true
-        let query = self.query
-        // A real thread, not the cooperative pool: `queryLocal` blocks on a
-        // semaphore waiting for `ssh`, and blocking a pool thread is how you
-        // starve every other task in the process. This is also exactly how the
-        // indicator this replaces ran the same call.
-        DispatchQueue.global(qos: .utility).async {
-            let reading = query()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.fetching = false
-                self.apply(reading)
+    // MARK: - The feed
+
+    /// One connection that stays open and brings a line for each change. It
+    /// replaces a login every five seconds.
+    private func connect() {
+        guard watchdog != nil, feed == nil else { return }
+        generation += 1
+        let current = generation
+        let output = Pipe()
+        let process = Self.feedProcess(output: output)
+        // An empty read is the end of the file, and the handler would otherwise
+        // be called for it forever.
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.received(data, from: current) }
             }
         }
+        process.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.ended(current) }
+            }
+        }
+        buffer.removeAll()
+        connected = Date()
+        lastLine = connected
+        feed = process
+        do { try process.run() } catch { ended(current) }
+    }
+
+    private func received(_ data: Data, from connection: Int) {
+        guard connection == generation else { return }
+        buffer.append(data)
+        guard buffer.count <= 64 * 1024 else { feed?.terminate(); return }
+        for line in Self.lines(takenFrom: &buffer) {
+            lastLine = Date()
+            // A line that is not the contract is an error, never a nil reading:
+            // nil says that Local could not be reached, and it was.
+            apply((try? JSONDecoder().decode(LocalPaneReading.self, from: line))
+                ?? LocalPaneReading(schema: 0, host: "", reason: "", agents: [:]))
+        }
+    }
+
+    /// Local ends the feed after an hour, so that a newer reader takes over.
+    /// After a connection that worked, the next one starts at once and the rows
+    /// keep their state. Otherwise Local is unreachable: say so and wait.
+    private func ended(_ connection: Int) {
+        guard connection == generation, feed != nil else { return }
+        feed = nil
+        if lastLine > connected, Date().timeIntervalSince(connected) > 60 {
+            connect()
+            return
+        }
+        apply(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in
+            MainActor.assumeIsolated { self?.connect() }
+        }
+    }
+
+    private func endASilentFeed() {
+        guard let feed, feed.isRunning,
+              Date().timeIntervalSince(lastLine) > Self.silenceLimit else { return }
+        feed.terminate()
+    }
+
+    /// Takes the complete lines out of the buffer and leaves an unfinished one.
+    nonisolated static func lines(takenFrom buffer: inout Data) -> [Data] {
+        var lines: [Data] = []
+        while let end = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+            lines.append(Data(buffer[buffer.startIndex..<end]))
+            buffer = Data(buffer[buffer.index(after: end)...])
+        }
+        return lines
     }
 
     private func apply(_ reading: LocalPaneReading?) {
@@ -254,8 +319,8 @@ final class LocalPaneMonitor {
     /// the owner's own Ed25519 identity with its passphrase taken from the login
     /// keychain so this does not need an interactive terminal's forwarded agent.
     /// Lifted from the indicator this replaces, whose configuration was already
-    /// accepted.
-    nonisolated static func queryLocal() -> LocalPaneReading? {
+    /// accepted. The keepalive ends a link that a sleep or a new network broke.
+    nonisolated private static func feedProcess(output: Pipe) -> Process {
         let identity = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".ssh/id_ed25519").path
         let process = Process()
@@ -265,28 +330,19 @@ final class LocalPaneMonitor {
             "-o", "ClearAllForwardings=yes",
             "-o", "ConnectTimeout=3",
             "-o", "ConnectionAttempts=1",
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=2",
             "-o", "ControlMaster=no",
             "-o", "ControlPath=none",
             "-o", "LogLevel=ERROR",
             "-o", "UseKeychain=yes",
             "-o", "IdentitiesOnly=yes",
             "-i", identity,
-            "local", "harness", "local-agent-status", "--json",
+            "local", "harness", "local-agent-status", "--json", "--watch",
         ]
         process.standardInput = FileHandle.nullDevice
-        let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-        do { try process.run() } catch { return nil }
-        if finished.wait(timeout: .now() + 6) == .timedOut {
-            process.terminate()
-            return nil
-        }
-        guard let data = try? output.fileHandleForReading.readToEnd(),
-              data.count <= 16 * 1024
-        else { return nil }
-        return try? JSONDecoder().decode(LocalPaneReading.self, from: data)
+        return process
     }
 }
